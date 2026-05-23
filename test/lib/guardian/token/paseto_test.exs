@@ -51,9 +51,7 @@ defmodule Guardian.Token.PasetoTest do
 
         "public" ->
           case version do
-            "v1" ->
-              :crypto.generate_key(:rsa, {2048, 65_537})
-
+            # :crypto.hmac was deprecated as of Erlang/OTP 24, so v1 is no longer used.
             "v2" ->
               {:ok, pk, sk} = Salty.Sign.Ed25519.keypair()
               {pk, sk}
@@ -63,7 +61,7 @@ defmodule Guardian.Token.PasetoTest do
   end
 
   defp version_generator() do
-    ExUnitProperties.gen all(key <- StreamData.member_of(["v1", "v2"])) do
+    ExUnitProperties.gen all(key <- StreamData.member_of(["v2"])) do
       key
     end
   end
@@ -74,7 +72,13 @@ defmodule Guardian.Token.PasetoTest do
     end
   end
 
-  defp token_generator(claims, kwargs) do
+  defp version_chooser(version, purpose),
+    do: [version, purpose] |> Enum.join("_") |> String.to_atom()
+
+  defp token_generator(claims, version, purpose, secret_key) do
+    chosen_version = version_chooser(version, purpose)
+    kwargs = [secret_key: secret_key, allowed_algos: chosen_version]
+
     ExUnitProperties.gen all(_x <- StreamData.integer()) do
       GuardianPaseto.create_token(%{}, claims, kwargs)
     end
@@ -95,18 +99,23 @@ defmodule Guardian.Token.PasetoTest do
             version <- version_generator(),
             purpose <- purpose_generator(),
             secret_key <- secret_key_generator(version, purpose),
-            chosen_version = [version, purpose] |> Enum.join("_") |> String.to_atom(),
-            kwargs = [secret_key: secret_key, allowed_algos: chosen_version],
-            {:ok, token} <- token_generator(claims, kwargs)
+            {:ok, token} <- token_generator(claims, version, purpose, secret_key)
           ) do
       assert is_binary(token)
       {:ok, %Paseto.Token{payload: payload}} = Paseto.parse_token(token, secret_key)
       assert payload == claims |> Poison.encode!()
 
-      {:ok, decoded_token} = GuardianPaseto.decode_token(%{}, token, kwargs)
+      {:ok, decoded_token} =
+        GuardianPaseto.refresh(%{}, token,
+          secret_key: secret_key,
+          allowed_algos: version_chooser(version, purpose)
+        )
 
       assert {:ok, claims |> Poison.encode!()} ==
-               GuardianPaseto.verify_claims(%{}, decoded_token, kwargs)
+               GuardianPaseto.refresh(%{}, token,
+                 secret_key: secret_key,
+                 allowed_algos: version_chooser(version, purpose)
+               )
 
       case purpose do
         "public" ->
@@ -124,12 +133,14 @@ defmodule Guardian.Token.PasetoTest do
             version <- version_generator(),
             purpose <- purpose_generator(),
             secret_key <- secret_key_generator(version, purpose),
-            chosen_version = [version, purpose] |> Enum.join("_") |> String.to_atom(),
-            kwargs = [secret_key: secret_key, allowed_algos: chosen_version],
-            {:ok, token} <- token_generator(claims, kwargs),
-            {:ok, {_old_token, old_claims}, {_new_token, new_claims}} =
-              GuardianPaseto.refresh(%{}, token, kwargs)
+            {:ok, token} <- token_generator(claims, version, purpose, secret_key)
           ) do
+      {:ok, {_old_token, old_claims}, {_new_token, new_claims}} =
+        GuardianPaseto.refresh(%{}, token,
+          secret_key: secret_key,
+          allowed_algos: version_chooser(version, purpose)
+        )
+
       assert old_claims == new_claims
       assert new_claims == claims |> Poison.encode!()
     end

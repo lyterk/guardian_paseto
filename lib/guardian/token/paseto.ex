@@ -9,7 +9,7 @@ defmodule Guardian.Token.Paseto do
   A short summary of what a token is (as a string):
 
   Tokens are broken up into several components:
-  * version: v1 or v2 -- v2 suggested
+  * version: v2 -- v1 deprecated as of Erlang/OTP 24
   * purpose: Local or Public -- Local -> Symmetric Encryption for payload & Public -> Asymmetric Encryption for payload
   * payload: A signed or encrypted & b64 encoded string
   * footer: An optional value, often used for storing keyIDs or other similar info.
@@ -17,8 +17,8 @@ defmodule Guardian.Token.Paseto do
 
   alias Guardian.Config
 
-  @allowed_versions [:v1_local, :v1_public, :v2_local, :v2_public]
-  @typep paseto_versions :: :v1_local | :v1_public | :v2_local | :v2_public
+  @allowed_versions [:v2_local, :v2_public]
+  @typep paseto_versions :: :v2_local | :v2_public
 
   @doc """
   Creates a Guardian.claims map with stringified keys.
@@ -27,8 +27,8 @@ defmodule Guardian.Token.Paseto do
           mod :: module(),
           resource :: any(),
           sub :: String.t(),
-          optional(claims) :: Guardian.claims(),
-          optional(opts) :: Keyword.t()
+          claims :: Guardian.claims(),
+          opts :: Keyword.t()
         ) :: {:ok, Guardian.claims()} | {:error, atom()}
   def build_claims(_mod, _resource, _sub, claims \\ %{}, opts \\ [])
 
@@ -44,7 +44,7 @@ defmodule Guardian.Token.Paseto do
   Handles generating a token:
 
   Tokens are broken up into several components:
-  * version: v1 or v2 — v2 suggested
+  * version: v2 — v1 deprecated as of Erlang/OTP 24
   * purpose: Local or Public — Local -> Symmetric Encryption for payload & Public -> Asymmetric Encryption for payload
   * payload: A signed or encrypted & b64 encoded string
   * footer: An optional value, often used for storing keyIDs or other similar info.
@@ -172,12 +172,6 @@ defmodule Guardian.Token.Paseto do
   defp do_create_token(mod, claims, opts, secret_key) do
     {version, purpose} =
       case chosen_version(mod, opts) do
-        :v1_local ->
-          {"v1", "local"}
-
-        :v1_public ->
-          {"v1", "public"}
-
         :v2_local ->
           {"v2", "local"}
 
